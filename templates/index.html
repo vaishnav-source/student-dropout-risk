@@ -354,7 +354,7 @@ function initializeUI() {
 }
 
 /* ===============================
-   VALIDATION
+   VALIDATION (fixed: only ONE toast per call)
 ================================ */
 function validateInputs(attendance, score, gap) {
 
@@ -373,21 +373,16 @@ function validateInputs(attendance, score, gap) {
         return false;
     }
 
-    /* Soft Warnings */
-    if (attendance < 40) {
-        showToast("Very low attendance significantly increases risk", "warning");
-    }
+    /* Soft Warnings — collect them, show only the most important one */
+    const warnings = [];
+    if (attendance < 40) warnings.push("Very low attendance significantly increases risk");
+    if (score < 8) warnings.push("Critically low academic performance detected");
+    if (gap > 14) warnings.push("Frequent long assignment delays detected");
+    if (tuitionInput.checked) warnings.push("Pending tuition may increase dropout risk");
 
-    if (score < 8) {
-        showToast("Critically low academic performance detected", "warning");
-    }
-
-    if (gap > 14) {
-        showToast("Frequent long assignment delays detected", "warning");
-    }
-
-    if (tuitionInput.checked) {
-        showToast("Pending tuition may increase dropout risk", "info");
+    if (warnings.length > 0) {
+        // Show just the first/most severe one instead of stacking all of them
+        showToast(warnings[0], "warning");
     }
 
     return true;
@@ -449,7 +444,7 @@ async function calculateRisk() {
 }
 
 /* ===============================
-   UPDATE UI
+   UPDATE UI (adds risk-level toast)
 ================================ */
 function updateUI(score, label) {
 
@@ -458,22 +453,38 @@ function updateUI(score, label) {
     riskCircle.style.strokeDashoffset = offset;
 
     let strokeColor = "#f43f5e";
+    let badgeClasses = "bg-rose-50 text-rose-600";
+    let toastType = "error"; // default = High Risk
 
-    if (label === "Low Risk") strokeColor = "#10b981";
-    else if (label === "Medium Risk") strokeColor = "#f59e0b";
+    if (label === "Low Risk") {
+        strokeColor = "#10b981";
+        badgeClasses = "bg-emerald-50 text-emerald-600";
+        toastType = "success";
+    } else if (label === "Medium Risk") {
+        strokeColor = "#f59e0b";
+        badgeClasses = "bg-amber-50 text-amber-600";
+        toastType = "warning";
+    } else if (label === "High Risk") {
+        strokeColor = "#f43f5e";
+        badgeClasses = "bg-rose-50 text-rose-600";
+        toastType = "error";
+    }
 
     riskCircle.style.stroke = strokeColor;
     riskLabel.innerText = label;
 
-    showToast("Prediction updated successfully", "info");
+    riskBadge.className =
+        `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${badgeClasses} transition-colors duration-300`;
+
+    showToast(`${label} dropout probability`, toastType);
 }
 
 /* ===============================
-   EVENT LISTENERS
+   EVENT LISTENERS (fixed: slider debounced)
 ================================ */
 attendanceInput.addEventListener("input", () => {
-    attendanceVal.innerText = `${attendanceInput.value}%`;
-    calculateRisk();
+    attendanceVal.innerText = `${attendanceInput.value}%`; // update label instantly
+    debouncedCalculateRisk(); // but debounce the prediction + toast call
 });
 
 [
@@ -484,7 +495,6 @@ attendanceInput.addEventListener("input", () => {
 ].forEach(el => {
     el.addEventListener("change", calculateRisk);
 });
-
 /* ===============================
    ENTERPRISE DISCLAIMER CONTROL
 ================================ */
@@ -537,6 +547,87 @@ function showDisclaimer() {
 function hideDisclaimer() {
     disclaimerModal.style.display = "none";
     document.body.style.overflow = "auto";
+}
+
+/* ===============================
+   TOAST (fixed: proper fade-out before removal)
+================================ */
+let activeToast = null;
+let toastTimeout = null;
+let toastFadeTimeout = null;
+
+function showToast(message, type = "info") {
+
+    // If a toast is already showing, remove it INSTANTLY (no fade) before adding the new one
+    if (activeToast) {
+        clearTimeout(toastTimeout);
+        clearTimeout(toastFadeTimeout);
+        activeToast.remove();
+        activeToast = null;
+    }
+
+    const toast = document.createElement("div");
+
+    let bg = "#2563eb";
+    if (type === "error") bg = "#dc2626";
+    if (type === "warning") bg = "#d97706";
+    if (type === "success") bg = "#16a34a";
+
+    toast.textContent = message;
+
+    toast.style.position = "fixed";
+    toast.style.top = "20px";
+    toast.style.right = "20px";
+    toast.style.padding = "12px 20px";
+    toast.style.background = bg;
+    toast.style.color = "white";
+    toast.style.borderRadius = "10px";
+    toast.style.fontSize = "14px";
+    toast.style.zIndex = "9999";
+    toast.style.boxShadow = "0 10px 25px rgba(0,0,0,.2)";
+    toast.style.opacity = "0";
+    toast.style.transition = "opacity .3s";
+
+    document.body.appendChild(toast);
+    activeToast = toast;
+
+    // fade in
+    requestAnimationFrame(() => { toast.style.opacity = "1"; });
+
+    toastTimeout = setTimeout(() => {
+        if (activeToast === toast) {
+            toast.style.opacity = "0";
+            toastFadeTimeout = setTimeout(() => {
+                toast.remove();
+                if (activeToast === toast) activeToast = null;
+            }, 300); // wait for fade-out transition to finish
+        }
+    }, 2500);
+}
+
+/* ===============================
+   DEBOUNCE HELPER
+================================ */
+function debounce(fn, delay = 150) {
+    let timer;
+    return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), delay);
+    };
+}
+
+const debouncedCalculateRisk = debounce(calculateRisk, 150);
+
+function resetForm() {
+
+    document.getElementById("riskForm").reset();
+
+    attendanceInput.value = 0;
+    attendanceVal.innerText = "0%";
+
+    initializeUI();
+
+    hideDisclaimer();
 }
 
 </script>
